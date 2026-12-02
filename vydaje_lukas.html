@@ -2651,17 +2651,53 @@ function clearAll(){
 
 // Po návratu do appky (přepnutí karty, odemčení telefonu) stáhni čerstvá data,
 // ať karta otevřená delší dobu neukazuje zastaralý stav
-var lastFocusSync=Date.now();
-document.addEventListener('visibilitychange',function(){
-  if(document.visibilityState!=='visible'||!isConnected()||!gisReady())return;
-  if(Date.now()-lastFocusSync<60000)return;
-  lastFocusSync=Date.now();
-  Promise.all([ghLoad(),ghLoadTrvale(),ghLoadPrijmy()]).then(function(){
-    var onHome=document.getElementById('home-page').style.display!=='none';
-    var typing=document.activeElement&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-    if(onHome&&!typing)renderHome();
-  });
-});
+function overviewReady() {
+  var active = document.activeElement;
+  return document.visibilityState === 'visible' && navigator.onLine !== false &&
+    isConnected() && gisReady() && document.getElementById('home-page').style.display !== 'none' &&
+    curTab !== 4 && !document.getElementById('card-menu') &&
+    !(active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)));
+}
+
+var refreshingOverview = false;
+async function refreshOverview() {
+  if (refreshingOverview || !overviewReady()) return;
+  refreshingOverview = true;
+  try {
+    await getAccessToken(false);
+    var files = [
+      [GH_FILE, function(){return exps;}, function(data){exps=data; saveAll();}],
+      [GH_FILE_T, function(){return trvale;}, function(data){trvale=data; localStorage.setItem('lk_trvale',JSON.stringify(data));}],
+      [GH_FILE_PR, function(){return prijmy;}, function(data){prijmy=data; localStorage.setItem('lk_prijmy',JSON.stringify(data));}]
+    ];
+    for (var file of files) {
+      if (!overviewReady()) break;
+      var [name, getLocal, apply] = file;
+      var queueBefore = syncQueue[name];
+      await queueBefore;
+      if (!overviewReady() || queueBefore !== syncQueue[name]) continue;
+      var before = JSON.stringify(getLocal());
+      var remote = await driveReadJSON(name);
+      if (!overviewReady() || queueBefore !== syncQueue[name] || before !== JSON.stringify(getLocal())) continue;
+      if (!remote.exists || !Array.isArray(remote.data)) continue;
+      var merged = mergeArrays(getLocal(), getSyncBase(name), remote.data);
+      // Keep local edits pending for the normal save/merge path.
+      if (JSON.stringify(merged) !== JSON.stringify(remote.data)) continue;
+      setSyncBase(name, merged);
+      if (before !== JSON.stringify(merged)) {
+        apply(merged);
+        renderHome();
+      }
+    }
+  } catch (error) {
+    console.error('Obnovení přehledu výdajů:', error);
+    updateSyncIcon('error');
+  } finally {
+    refreshingOverview = false;
+  }
+}
+document.addEventListener('visibilitychange',refreshOverview);
+setInterval(refreshOverview,30000);
 
 function startupSync(tries){
   if(isConnected() && GOOGLE_CLIENT_ID){
