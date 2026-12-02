@@ -1616,10 +1616,10 @@ function renderInvestice(){
       <div style="font-size:17px;font-weight:600;margin-bottom:16px" id="inv-title">Přidat tranši</div>
       <div class="fg"><label>Datum</label><input type="date" id="inv-datum" value="${new Date().toISOString().slice(0,10)}"></div>
       <div class="fg"><label>Název</label><input type="text" id="inv-nazev" placeholder="Tranše 1 — květen 2026"></div>
-      <div class="fg"><label>Celková částka (Kč)</label><input type="number" id="inv-celkem" placeholder="650000" oninput="updateInvAlokace()"></div>
+      <div class="fg"><label>Celková částka (Kč)</label><input type="number" id="inv-celkem" placeholder="650000" oninput="updateInvAlokace(true)"></div>
       <div style="margin:14px 0 8px;font-size:12px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.04em">Rozdělení</div>
       <template id="inv-allocation-row">
-        <label class="inv-allocation-row"><span><strong></strong><small></small></span><span><input type="number" min="0" max="100" step="any" inputmode="decimal" oninput="updateInvAlokace()"> %</span><output></output></label>
+        <label class="inv-allocation-row"><span><strong></strong><small></small></span><span><input type="number" min="0" max="100" step="any" inputmode="decimal" oninput="updateInvAlokace()"> <b class="allocation-unit"></b></span><output></output></label>
       </template>
       <div id="inv-allocation"></div>
       <div id="inv-allocation-status" role="status"></div>
@@ -1675,10 +1675,18 @@ function openTranseDialog(idx = null) {
     row.querySelector('small').textContent = fund.nazev;
     const field = row.querySelector('input');
     const amount = holdings.get(fund.tiker) || 0;
-    const pct = original ? (total > 0 ? amount / total * 100 : 0) : fund.alokace;
-    field.value = Number(pct.toFixed(6));
-    field.setAttribute('aria-label','Podíl '+fund.tiker+' v procentech');
-    rows.push({ticker:fund.tiker,amount,initial:field.value,field,output:row.querySelector('output')});
+    const output = row.querySelector('output');
+    row.querySelector('.allocation-unit').textContent = original ? '%' : 'Kč';
+    if (original) {
+      field.value = total > 0 ? Number((amount / total * 100).toFixed(6)) : 0;
+      field.setAttribute('aria-label','Podíl '+fund.tiker+' v procentech');
+    } else {
+      field.removeAttribute('max');
+      field.value = Math.round(total * fund.alokace / 100);
+      field.setAttribute('aria-label','Částka '+fund.tiker+' v korunách');
+      output.hidden = true;
+    }
+    rows.push({ticker:fund.tiker,amount,defaultShare:fund.alokace,initial:field.value,field,output});
     container.append(row);
   }
   trancheDraft = {idx,original,rows};
@@ -1686,11 +1694,21 @@ function openTranseDialog(idx = null) {
   document.getElementById('inv-overlay').style.display='flex';
 }
 
-function updateInvAlokace() {
+function updateInvAlokace(totalChanged = false) {
   if (!trancheDraft) return;
   const {rows,original} = trancheDraft;
   const total = document.getElementById('inv-celkem').valueAsNumber;
   const cents = Math.round(total*100);
+  if (!original) {
+    if (totalChanged) {
+      rows.forEach(r=>r.field.value = Math.round((total || 0) * r.defaultShare / 100));
+    }
+    const valid = Number.isFinite(total) && total > 0 && rows.every(r=>!r.field.validity.badInput && (r.field.value === '' || r.field.valueAsNumber >= 0));
+    document.getElementById('inv-allocation-status').textContent = valid ? '' : 'Zkontroluj celkovou částku a částky u ETF.';
+    document.getElementById('inv-save').disabled = !valid;
+    const etf = rows.map(r=>({tiker:r.ticker,castka:r.field.valueAsNumber})).filter(e=>e.castka>0);
+    return {valid,total,etf};
+  }
   const percentages = rows.map(r=>r.field.value === '' && !r.field.validity.badInput ? 0 : r.field.valueAsNumber);
   const sum = percentages.reduce((a,b)=>a+b,0);
   const sameShares = rows.every(r=>r.initial===r.field.value && !r.field.validity.badInput);
