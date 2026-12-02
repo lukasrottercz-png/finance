@@ -150,6 +150,49 @@ header .hdate { font-size: 13px; color: var(--text3); }
   .bar-val { font-size: 10px; min-width: 28px; }
 }
 
+
+@media (prefers-color-scheme:light) {
+  :root { --bg:#f2f5f2; --bg3:#f2f5f2; --text:#172e28; --text2:#526b62; --text3:#586d63; --border:#d6e0d9; --border2:#bfcec4; --blue:#136952; --accent:#136952; --green:#13714f; --red:#a34237; --blue-bg:#dcf2e7; }
+}
+body {font-variant-numeric:tabular-nums}
+.shell,body>div:first-child>div:first-child {max-width:980px!important}
+body>div:first-child {background:var(--bg)!important}
+header h1 {font-size:23px;font-weight:700;letter-spacing:-.04em}
+#tabs {align-items:center;margin:8px 0 15px;padding:0 16px}
+.views {display:flex;gap:4px;flex:1}
+.views .tab {background:transparent;border-color:transparent}
+.views .tab.active {background:var(--blue-bg);color:var(--blue);font-weight:650}
+.add-period {background:#136952;color:white;border:0;font-weight:600}
+.add-period:hover {background:#10543f}
+.dashboard {display:flex;flex-direction:column;gap:12px}
+.dashboard h2 {font-size:clamp(30px,4vw,40px);margin:0;letter-spacing:-.045em}
+.dashboard .period-meta {margin:0 0 5px!important}
+.dashboard .cards {grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:0}
+.dashboard .card,.dashboard .sec {background:var(--bg2);border:1px solid var(--border);border-radius:16px}
+.dashboard .sec {margin-bottom:0}
+.dashboard .card-lbl {min-height:0;font-size:14px}
+.dashboard .card-val {font-size:clamp(18px,2.1vw,26px);font-weight:650;letter-spacing:-.035em}
+.dashboard .balance-hero {background:#153e33;color:#eefff2;grid-column:1/-1;padding:20px 24px}
+.dashboard .balance-hero .card-lbl,.dashboard .balance-hero div:last-child {color:#c7e4d3!important}
+.dashboard .balance-hero .card-val {font-size:clamp(34px,5vw,48px)}
+.dashboard .sec h3 {text-transform:none;color:var(--text);font-size:18px;font-weight:650;letter-spacing:-.02em}
+.dashboard .sec {order:2}
+.dashboard .dashboard-chart {order:1}
+@media(max-width:650px){
+  .shell {padding:0 12px calc(88px + env(safe-area-inset-bottom))}
+  #content,#tabs {padding:0!important}
+  #tabs {justify-content:flex-end}
+  .views {position:fixed;bottom:0;left:0;right:0;z-index:15;justify-content:space-around;gap:0;background:var(--bg2);padding:9px 5px calc(9px + env(safe-area-inset-bottom));border-top:1px solid var(--border)}
+  .views .tab {flex:1;min-width:0;padding:9px 3px;font-size:13px}
+  .dashboard .cards {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dashboard .card {padding:13px 10px}
+  .dashboard .balance-hero {padding:18px}
+  .dashboard #uspory-sec {order:1}
+  .dashboard .dashboard-chart {order:2}
+  header {gap:5px}
+  header>div:last-child {flex-wrap:wrap}
+}
+
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -158,7 +201,7 @@ header .hdate { font-size: 13px; color: var(--text3); }
 <div style="background:#fff;border-bottom:0.5px solid rgba(0,0,0,0.1);position:sticky;top:0;z-index:10">
   <div style="max-width:800px;margin:0 auto;padding:0 16px">
   <header style="background:transparent;border:none;position:static;padding:14px 0">
-    <div style="display:inline-block"><h1>💰 Osobní finance</h1></div><span style="font-size:9px;font-weight:700;color:#34c759;border:1px solid #34c759;border-radius:10px;padding:1px 5px;margin-left:8px;vertical-align:middle">DRIVE</span>
+    <div style="display:inline-block"><h1>Finance</h1></div><span style="font-size:9px;font-weight:700;color:#34c759;border:1px solid #34c759;border-radius:10px;padding:1px 5px;margin-left:8px;vertical-align:middle">DRIVE</span>
     <div style="display:flex;align-items:center;gap:8px">
       <button id="sync-btn" onclick="syncAll()" style="background:none;border:none;cursor:pointer;font-size:20px;color:var(--text2);padding:4px" title="Synchronizovat">↻</button>
       <a href="https://lukasrottercz-png.github.io/finance/vydaje_lukas.html" target="_blank" 
@@ -174,7 +217,7 @@ header .hdate { font-size: 13px; color: var(--text3); }
 </div>
 <div style="height:8px;background:var(--bg)"></div>
 <div class="shell">
-  <div class="tabs" id="tabs" style="padding:0 16px"></div>
+  <div class="tabs" id="tabs" aria-label="Navigace Financí"></div>
   <div id="content" style="padding:0 16px"></div>
 </div>
 <div class="toast" id="toast"></div>
@@ -417,7 +460,6 @@ function renderTabs() {
     { k:'prehled',   l:'Přehled' },
     { k:'vyvoj',     l:'Vývoj' },
     { k:'investice', l:'📈 Investice' },
-    { k:'zadat',     l:'+ Přidat' },
   ];
   const menuItems = [];
   if (periods.length > 0) menuItems.push({ k:'edit', l:'✏️ Upravit období' });
@@ -435,8 +477,8 @@ function renderTabs() {
     </div>`;
 
   document.getElementById('tabs').innerHTML =
-    ts.map(t => `<button class="tab ${view===t.k?'active':''}" onclick="sw('${t.k}')">${t.l}</button>`).join('') +
-    menuHtml;
+    '<nav class="views">'+ts.map(t => `<button class="tab ${view===t.k?'active':''}" onclick="sw('${t.k}')">${t.l}</button>`).join('') +
+    `</nav><button class="tab add-period" onclick="sw('zadat')">+ Přidat období</button>` + menuHtml;
 }
 
 function toggleTabMenu() {
@@ -975,10 +1017,10 @@ function renderDashboard() {
   setTimeout(() => {
     drawLineChart('chart-dash', labels,
       [
-        { label: 'Dostupné finance bez investic', data: rows.map(r => Math.round(r.cel)), color: '#185fa5' },
-        { label: 'Bez hypotéky',   data: rows.map(r => Math.round(r.bez)), color: '#2d7a4f' },
-        { label: 'Hypotéka',       data: rows.map(r => Math.round(r.hyp)), color: '#a32d2d' },
-        ...(rows.some(r => r.inv) ? [{ label: 'Investice', data: rows.map(r => Math.round(r.inv)), color: '#7c3aed' }] : []),
+        { label: 'Dostupné finance bez investic', data: rows.map(r => Math.round(r.cel)), color: '#136952' },
+        { label: 'Bez hypotéky',   data: rows.map(r => Math.round(r.bez)), color: '#709f88' },
+        { label: 'Hypotéka',       data: rows.map(r => Math.round(r.hyp)), color: '#ad692b' },
+        ...(rows.some(r => r.inv) ? [{ label: 'Investice', data: rows.map(r => Math.round(r.inv)), color: '#555b91' }] : []),
       ]
     );
     loadVydaje();
@@ -1005,9 +1047,9 @@ function renderDashboard() {
     </div>` : '';
 
   return `
-    <div style="font-size:13px;color:var(--text3);margin-bottom:12px">Poslední aktualizace: ${fmtDate(p.date)} &nbsp;·&nbsp; kurz EUR: ${p.eur_kurz} CZK${isConnected() ? ' &nbsp;·&nbsp; <span style="color:var(--green)">● Google Drive sync</span>' : ''}</div>
+    <div class="dashboard"><h2>Dashboard</h2><div class="period-meta" style="font-size:13px;color:var(--text3);margin-bottom:12px">Poslední aktualizace: ${fmtDate(p.date)} &nbsp;·&nbsp; kurz EUR: ${p.eur_kurz} CZK${isConnected() ? ' &nbsp;·&nbsp; <span style="color:var(--green)">● Google Drive sync</span>' : ''}</div>
     <div class="cards">
-      <div class="card c-asset"><div class="card-lbl">Dostupné finance</div><div class="card-val">${fmt(cel)}</div><div style="font-size:13px;margin-top:4px;color:var(--text3)">účty, spoření, penzijko (bez investic)</div></div>
+      <div class="card balance-hero"><div class="card-lbl">Dostupné finance</div><div class="card-val">${fmt(cel)}</div><div style="font-size:13px;margin-top:4px;color:var(--text3)">účty, spoření, penzijko (bez investic)</div></div>
       ${(() => {
         const inv = loadInv();
         const trCel = (inv.transe||[]).reduce((s,t) => s+(t.castka||0), 0);
@@ -1046,7 +1088,7 @@ function renderDashboard() {
       </div>`;
     })()}
     ${ghSection}
-    <div class="sec"><h3>Vývoj v čase</h3><div class="chart-canvas-wrap"><canvas id="chart-dash"></canvas></div></div>
+    <div class="sec dashboard-chart"><h3>Vývoj v čase</h3><div class="chart-canvas-wrap"><canvas id="chart-dash"></canvas></div></div>
     <div class="sec" id="ai-comment-sec">
       <h3>AI analýza</h3>
       <div id="ai-comment" style="font-size:14px;line-height:1.7;color:var(--text2)">${aiContent}</div>
@@ -1064,7 +1106,7 @@ function renderDashboard() {
     <div class="sec" id="vydaje-sec">
       <h3>Výdaje tento měsíc <span id="vydaje-total" style="float:right;font-weight:400;color:var(--text2)"></span></h3>
       <div id="vydaje-content" style="font-size:13px;color:var(--text3)">⏳ Načítám výdaje…</div>
-    </div>`;
+    </div></div>`;
 }
 
 // ── PŘEHLED ───────────────────────────────────────────────────────────
