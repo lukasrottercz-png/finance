@@ -925,9 +925,10 @@ function buildTrvalaForm(t){
     +'<input id="t_od" type="date" value="'+od+'" style="font-size:17px;border:none;outline:none;color:#172e28;background:none">'
     +'</div>'
     +'<div style="padding:14px 16px">'
-    +'<div style="font-size:13px;color:#526b62;margin-bottom:6px">Platnost do <span style="color:#136952;cursor:pointer;font-size:12px" onclick="vymazatDo()">Vymazat</span></div>'
-    +'<input id="t_do" type="date" value="'+doc+'" style="font-size:17px;border:none;outline:none;color:#172e28;background:none;width:100%">'
-    +'<div style="font-size:12px;color:#60746c;margin-top:4px">Prázdné = neomezeně</div>'
+    +'<div style="display:flex;align-items:center;justify-content:space-between"><label for="t_do" style="font-size:13px;color:#526b62">Platnost do</label>'
+    +'<button type="button" id="t_do_toggle" onclick="toggleTrvalaEnd()" style="padding:10px 12px;border:0;background:transparent;color:#136952;cursor:pointer">'+(doc?'Vymazat datum':'Nastavit datum')+'</button></div>'
+    +'<div id="t_do_editor"'+(doc?'':' hidden')+'><input id="t_do" type="date" value="'+doc+'" style="font-size:17px;border:none;outline:none;color:#172e28;background:none;width:100%"></div>'
+    +'<div id="t_do_unlimited"'+(doc?' hidden':'')+'>Bez koncového data</div>'
     +'</div>'
     +'</div>'
     +'<div class="rodinny-toggle'+(rodinne?' on':'')+'" id="t_rodinne" onclick="toggleTrvalaRodinne()">'
@@ -940,9 +941,14 @@ function buildTrvalaForm(t){
   document.getElementById('trvale-form-content').innerHTML=html;
 }
 
-function vymazatDo(){
-  var el=document.getElementById('t_do');
-  if(el)el.value='';
+function toggleTrvalaEnd(){
+  var editor=document.getElementById('t_do_editor');
+  var field=document.getElementById('t_do');
+  editor.hidden=!editor.hidden;
+  document.getElementById('t_do_unlimited').hidden=!editor.hidden;
+  document.getElementById('t_do_toggle').textContent=editor.hidden?'Nastavit datum':'Vymazat datum';
+  if(editor.hidden) field.value='';
+  else field.focus();
 }
 
 function toggleTrvalaRodinne(){
@@ -958,7 +964,7 @@ function saveTrvala(){
   var castka=parseFloat(document.getElementById('t_castka').value)||0;
   var kat=document.getElementById('t_kat').value;
   var od=document.getElementById('t_od').value;
-  var doc=document.getElementById('t_do').value;
+  var doc=document.getElementById('t_do_editor').hidden?'':document.getElementById('t_do').value;
   var rodTog=document.getElementById('t_rodinne');
   var rodinne=rodTog?rodTog.classList.contains('on'):false;
   if(!nazev){showToast('Zadej název');return;}
