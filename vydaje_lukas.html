@@ -165,7 +165,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 <body>
 
 <div id="home-page">
-  <div id="trvale-pending" role="status" hidden style="padding:8px 16px;color:#805015">Trvalé platby · Čeká na synchronizaci</div>
+  <div id="sync-pending" role="status" hidden style="padding:8px 16px;color:#805015">Trvalé platby · Čeká na synchronizaci</div>
   <div class="navbar">
     <button class="nav-btn" id="nav-sync" onclick="syncNow()" title="Synchronizovat" style="background:none;color:#136952;font-size:20px;padding:4px 8px">↻</button>
     <span class="navbar-title" id="nav-title">Výdaje</span><span style="font-size:9px;font-weight:700;color:#19815c;border:1px solid #19815c;border-radius:10px;padding:1px 5px;margin-left:6px;vertical-align:middle">DRIVE</span>
@@ -450,46 +450,6 @@ function mergeArrays(local,base,remote){
 // Načte soubor, sloučí s lokálem, a pokud se Disk liší (nebo forceWrite), zapíše výsledek.
 // Volání pro jeden soubor jdou za sebou, aby se dvě rychlá uložení nepřebila.
 var syncQueue={};
-function driveSyncArray(fname,getLocal,forceWrite){
-  var run=function(){ return (async function(){
-    var local=getLocal();
-    var r=await driveReadJSON(fname);
-    var remote=(r.exists&&Array.isArray(r.data))?r.data:null;
-    if(!remote){
-      if(forceWrite){ await driveWriteJSON(fname,local); setSyncBase(fname,local); }
-      return local;
-    }
-    var merged=mergeArrays(local,getSyncBase(fname),remote);
-    if(JSON.stringify(merged)!==JSON.stringify(remote)) await driveWriteJSON(fname,merged);
-    setSyncBase(fname,merged);
-    return merged;
-  })(); };
-  var p=(syncQueue[fname]||Promise.resolve()).then(run,run);
-  syncQueue[fname]=p.catch(function(){});
-  return p;
-}
-
-// Výdaje (vlastní soubor)
-async function ghLoad(){
-  if(!isConnected()) return false;
-  try{
-    exps=await driveSyncArray(GH_FILE,function(){return exps;},false);
-    saveAll();
-    updateSyncIcon('ok'); return true;
-  }catch(e){ console.error('driveLoad vydaje:',e); updateSyncIcon('error'); return false; }
-}
-async function ghSave(){
-  if(isConnected()){
-    saveAll();
-    try{ exps=await driveSyncArray(GH_FILE,function(){return exps;},true); saveAll(); updateSyncIcon('ok'); }
-    catch(e){ console.error('driveSave vydaje:',e); saveAll(); updateSyncIcon('error'); showToast('Drive nedostupný — uloženo lokálně'); }
-  } else {
-    saveAll(); updateSyncIcon('local');
-  }
-  syncNastenkaTiles();
-}
-
-// Trvalé platby (vlastní soubor)
 function rememberTrvaleBeforeEdit(){
   if(!getSyncBase(GH_FILE_T)) setSyncBase(GH_FILE_T,trvale);
 }
@@ -504,56 +464,63 @@ function mergeTrvale(local,base,remote){
   return remote;
 }
 
-function trvalePending(){
-  var base=getSyncBase(GH_FILE_T);
-  return base!==null && JSON.stringify(base)!==JSON.stringify(trvale);
+var syncLists=[
+  {file:GH_FILE,label:'Výdaje',get:()=>exps,set:rows=>{exps=rows;saveAll();},merge:mergeArrays},
+  {file:GH_FILE_T,label:'Trvalé platby',get:()=>trvale,set:rows=>{trvale=rows;localStorage.setItem('lk_trvale',JSON.stringify(rows));},merge:mergeTrvale},
+  {file:GH_FILE_PR,label:'Příjmy',get:()=>prijmy,set:rows=>{prijmy=rows;localStorage.setItem('lk_prijmy',JSON.stringify(rows));},merge:mergeArrays}
+];
+for(var list of syncLists) list.initial=JSON.stringify(list.get());
+function hasPending(list){
+  var base=getSyncBase(list.file);
+  return base!==null && JSON.stringify(base)!==JSON.stringify(list.get());
 }
-function showTrvalePending(){
-  document.getElementById('trvale-pending').hidden=!trvalePending();
+function showPending(){
+  var pending=syncLists.filter(hasPending);
+  var badge=document.getElementById('sync-pending');
+  badge.hidden=!pending.length;
+  badge.textContent=pending.map(list=>list.label).join(', ')+' · Čeká na synchronizaci';
 }
-function syncTrvale(writeIfMissing){
+function syncList(list, create){
   var run=async function(){
-    var remote=await driveReadJSON(GH_FILE_T);
-    if(remote.exists && !Array.isArray(remote.data)) throw new Error('Neplatná data trvalých plateb');
-    if(!remote.exists && !writeIfMissing) return;
-    var before=trvale.slice();
-    var merged=remote.exists ? mergeTrvale(before,getSyncBase(GH_FILE_T),remote.data) : before;
-    if(!remote.exists || JSON.stringify(merged)!==JSON.stringify(remote.data)){
-      await driveWriteJSON(GH_FILE_T,merged);
-    }
-    setSyncBase(GH_FILE_T,merged);
-    trvale=JSON.stringify(trvale)===JSON.stringify(before) ? merged : mergeArrays(trvale,before,merged);
-    localStorage.setItem('lk_trvale',JSON.stringify(trvale));
+    var remote=await driveReadJSON(list.file);
+    if(remote.exists && !Array.isArray(remote.data)) throw new Error('Neplatná data: '+list.label);
+    if(!remote.exists && !create) return;
+    var snapshot=JSON.stringify(list.get());
+    var before=JSON.parse(snapshot);
+    var merged=remote.exists ? list.merge(before,getSyncBase(list.file),remote.data) : before;
+    if(!remote.exists || JSON.stringify(merged)!==JSON.stringify(remote.data)) await driveWriteJSON(list.file,merged);
+    setSyncBase(list.file,merged);
+    list.set(JSON.stringify(list.get())===snapshot ? merged : mergeArrays(list.get(),before,merged));
+    showPending();
   };
-  var pending=(syncQueue[GH_FILE_T]||Promise.resolve()).then(run);
-  syncQueue[GH_FILE_T]=pending.catch(function(){});
+  var pending=(syncQueue[list.file]||Promise.resolve()).then(run);
+  syncQueue[list.file]=pending.catch(function(){});
   return pending;
 }
-async function ghSaveTrvale(){
-  localStorage.setItem('lk_trvale',JSON.stringify(trvale));
-  showTrvalePending();
-  if(!isConnected()) return;
-  try{await syncTrvale(true); showTrvalePending();}
-  catch(e){console.error('driveSaveTrvale:',e);updateSyncIcon('error');showToast('Platba uložena jen v zařízení');}
+async function syncLocalList(list, save){
+  if(save){
+    if(getSyncBase(list.file)===null && JSON.stringify(list.get())!==list.initial) setSyncBase(list.file,JSON.parse(list.initial));
+    list.set(list.get());
+    showPending();
+  }
+  if(!isConnected()){updateSyncIcon('local');return false;}
+  try{
+    await syncList(list,save || hasPending(list));
+    updateSyncIcon('ok');
+    return true;
+  }catch(error){
+    console.error(list.label,error);
+    updateSyncIcon('error');
+    if(save) showToast('Změna uložena jen v zařízení');
+    return false;
+  }
 }
-async function ghLoadTrvale(){
-  if(!isConnected()) return;
-  try{await syncTrvale(trvalePending()); showTrvalePending();}
-  catch(e){console.error('driveLoadTrvale:',e);updateSyncIcon('error');}
-}
-
-// Příjmy (vlastní soubor) — čte i finance_tracker.html při sestavování období
-async function ghSavePrijmy(){
-  if(!isConnected()){ localStorage.setItem('lk_prijmy',JSON.stringify(prijmy)); return; }
-  localStorage.setItem('lk_prijmy',JSON.stringify(prijmy));
-  try{ prijmy=await driveSyncArray(GH_FILE_PR,function(){return prijmy;},true); localStorage.setItem('lk_prijmy',JSON.stringify(prijmy)); }
-  catch(e){ console.error('driveSavePrijmy:',e); localStorage.setItem('lk_prijmy',JSON.stringify(prijmy)); }
-}
-async function ghLoadPrijmy(){
-  if(!isConnected()) return;
-  try{ prijmy=await driveSyncArray(GH_FILE_PR,function(){return prijmy;},false); localStorage.setItem('lk_prijmy',JSON.stringify(prijmy)); }
-  catch(e){ console.error('driveLoadPrijmy:',e); }
-}
+function ghLoad(){return syncLocalList(syncLists[0],false);}
+async function ghSave(){await syncLocalList(syncLists[0],true);syncNastenkaTiles();}
+function ghSaveTrvale(){return syncLocalList(syncLists[1],true);}
+function ghLoadTrvale(){return syncLocalList(syncLists[1],false);}
+function ghSavePrijmy(){return syncLocalList(syncLists[2],true);}
+function ghLoadPrijmy(){return syncLocalList(syncLists[2],false);}
 
 // Finance (patří appce Finance) — jen čtení; když soubor na Disku ještě není
 // (Finance zatím nemigrované), necháme cachovaná data, nic nemažeme.
@@ -810,7 +777,7 @@ async function syncNow(){
   var btn=document.getElementById('nav-sync'); if(btn)btn.style.opacity='0.4';
   updateSyncIcon('syncing');
   await Promise.all([ghLoad(),ghLoadTrvale(),ghLoadPrijmy(),ghLoadFinance(),ghLoadCfg()]);
-  renderHome(); showToast(trvalePending()?'Trvalé platby čekají na synchronizaci':'Synchronizováno ✓');
+  renderHome(); showToast(syncLists.some(hasPending)?'Změny čekají na synchronizaci':'Synchronizováno ✓');
   if(btn)btn.style.opacity='1'; updateSyncIcon('ok');
 }
 
@@ -2724,20 +2691,15 @@ async function refreshOverview() {
   refreshingOverview = true;
   try {
     await getAccessToken(false);
-    if(trvalePending()){
-      var prior=JSON.stringify(trvale);
-      await syncTrvale(true);
-      showTrvalePending();
-      if(overviewReady() && prior!==JSON.stringify(trvale)) renderHome();
-    }
-    var files = [
-      [GH_FILE, function(){return exps;}, function(data){exps=data; saveAll();}],
-      [GH_FILE_T, function(){return trvale;}, function(data){trvale=data; localStorage.setItem('lk_trvale',JSON.stringify(data));}],
-      [GH_FILE_PR, function(){return prijmy;}, function(data){prijmy=data; localStorage.setItem('lk_prijmy',JSON.stringify(data));}]
-    ];
-    for (var file of files) {
+    for (var list of syncLists) {
       if (!overviewReady()) break;
-      var [name, getLocal, apply] = file;
+      var name=list.file, getLocal=list.get, apply=list.set;
+      if(hasPending(list)){
+        var prior=JSON.stringify(getLocal());
+        try{await syncList(list,true);}catch(error){console.error(list.label,error);updateSyncIcon('error');}
+        if(overviewReady() && prior!==JSON.stringify(getLocal())) renderHome();
+        continue;
+      }
       var queueBefore = syncQueue[name];
       await queueBefore;
       if (!overviewReady() || queueBefore !== syncQueue[name]) continue;
@@ -2778,7 +2740,7 @@ function startupSync(tries){
     updateSyncIcon('local'); renderHome(); syncNastenkaTiles();
   }
 }
-showTrvalePending();
+showPending();
 startupSync(0);
 </script>
 </body>
