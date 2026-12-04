@@ -165,6 +165,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 <body>
 
 <div id="home-page">
+  <div id="trvale-pending" role="status" hidden style="padding:8px 16px;color:#805015">Trvalé platby · Čeká na synchronizaci</div>
   <div class="navbar">
     <button class="nav-btn" id="nav-sync" onclick="syncNow()" title="Synchronizovat" style="background:none;color:#136952;font-size:20px;padding:4px 8px">↻</button>
     <span class="navbar-title" id="nav-title">Výdaje</span><span style="font-size:9px;font-weight:700;color:#19815c;border:1px solid #19815c;border-radius:10px;padding:1px 5px;margin-left:6px;vertical-align:middle">DRIVE</span>
@@ -503,6 +504,13 @@ function mergeTrvale(local,base,remote){
   return remote;
 }
 
+function trvalePending(){
+  var base=getSyncBase(GH_FILE_T);
+  return base!==null && JSON.stringify(base)!==JSON.stringify(trvale);
+}
+function showTrvalePending(){
+  document.getElementById('trvale-pending').hidden=!trvalePending();
+}
 function syncTrvale(writeIfMissing){
   var run=async function(){
     var remote=await driveReadJSON(GH_FILE_T);
@@ -523,13 +531,14 @@ function syncTrvale(writeIfMissing){
 }
 async function ghSaveTrvale(){
   localStorage.setItem('lk_trvale',JSON.stringify(trvale));
+  showTrvalePending();
   if(!isConnected()) return;
-  try{await syncTrvale(true);}
+  try{await syncTrvale(true); showTrvalePending();}
   catch(e){console.error('driveSaveTrvale:',e);updateSyncIcon('error');showToast('Platba uložena jen v zařízení');}
 }
 async function ghLoadTrvale(){
   if(!isConnected()) return;
-  try{await syncTrvale(false);}
+  try{await syncTrvale(trvalePending()); showTrvalePending();}
   catch(e){console.error('driveLoadTrvale:',e);updateSyncIcon('error');}
 }
 
@@ -801,7 +810,7 @@ async function syncNow(){
   var btn=document.getElementById('nav-sync'); if(btn)btn.style.opacity='0.4';
   updateSyncIcon('syncing');
   await Promise.all([ghLoad(),ghLoadTrvale(),ghLoadPrijmy(),ghLoadFinance(),ghLoadCfg()]);
-  renderHome(); showToast('Synchronizováno ✓');
+  renderHome(); showToast(trvalePending()?'Trvalé platby čekají na synchronizaci':'Synchronizováno ✓');
   if(btn)btn.style.opacity='1'; updateSyncIcon('ok');
 }
 
@@ -1009,7 +1018,7 @@ function deleteTrvala(idx){
   rememberTrvaleBeforeEdit();
   trvale.splice(idx,1);
   ghSaveTrvale();
-  showToast('Smazáno');
+  showToast('Smazáno v zařízení');
   closeTrvale();
 }
 
@@ -2715,6 +2724,12 @@ async function refreshOverview() {
   refreshingOverview = true;
   try {
     await getAccessToken(false);
+    if(trvalePending()){
+      var prior=JSON.stringify(trvale);
+      await syncTrvale(true);
+      showTrvalePending();
+      if(overviewReady() && prior!==JSON.stringify(trvale)) renderHome();
+    }
     var files = [
       [GH_FILE, function(){return exps;}, function(data){exps=data; saveAll();}],
       [GH_FILE_T, function(){return trvale;}, function(data){trvale=data; localStorage.setItem('lk_trvale',JSON.stringify(data));}],
@@ -2747,6 +2762,7 @@ async function refreshOverview() {
     refreshingOverview = false;
   }
 }
+window.addEventListener('online',refreshOverview);
 document.addEventListener('visibilitychange',refreshOverview);
 setInterval(refreshOverview,30000);
 
@@ -2762,6 +2778,7 @@ function startupSync(tries){
     updateSyncIcon('local'); renderHome(); syncNastenkaTiles();
   }
 }
+showTrvalePending();
 startupSync(0);
 </script>
 </body>
