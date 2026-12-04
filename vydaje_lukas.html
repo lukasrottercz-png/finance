@@ -489,16 +489,48 @@ async function ghSave(){
 }
 
 // Trvalé platby (vlastní soubor)
+function rememberTrvaleBeforeEdit(){
+  if(!getSyncBase(GH_FILE_T)) setSyncBase(GH_FILE_T,trvale);
+}
+
+function mergeTrvale(local,base,remote){
+  if(base) return mergeArrays(local,base,remote);
+  // An old cache without a common baseline cannot prove a local-only row is new.
+  if(local.length && JSON.stringify(local)!==JSON.stringify(remote) &&
+     localStorage.getItem('lk_trvale_before_first_sync')===null){
+    localStorage.setItem('lk_trvale_before_first_sync',JSON.stringify(local));
+  }
+  return remote;
+}
+
+function syncTrvale(writeIfMissing){
+  var run=async function(){
+    var remote=await driveReadJSON(GH_FILE_T);
+    if(remote.exists && !Array.isArray(remote.data)) throw new Error('Neplatná data trvalých plateb');
+    if(!remote.exists && !writeIfMissing) return;
+    var before=trvale.slice();
+    var merged=remote.exists ? mergeTrvale(before,getSyncBase(GH_FILE_T),remote.data) : before;
+    if(!remote.exists || JSON.stringify(merged)!==JSON.stringify(remote.data)){
+      await driveWriteJSON(GH_FILE_T,merged);
+    }
+    setSyncBase(GH_FILE_T,merged);
+    trvale=JSON.stringify(trvale)===JSON.stringify(before) ? merged : mergeArrays(trvale,before,merged);
+    localStorage.setItem('lk_trvale',JSON.stringify(trvale));
+  };
+  var pending=(syncQueue[GH_FILE_T]||Promise.resolve()).then(run);
+  syncQueue[GH_FILE_T]=pending.catch(function(){});
+  return pending;
+}
 async function ghSaveTrvale(){
-  if(!isConnected()){ localStorage.setItem('lk_trvale',JSON.stringify(trvale)); return; }
   localStorage.setItem('lk_trvale',JSON.stringify(trvale));
-  try{ trvale=await driveSyncArray(GH_FILE_T,function(){return trvale;},true); localStorage.setItem('lk_trvale',JSON.stringify(trvale)); }
-  catch(e){ console.error('driveSaveTrvale:',e); localStorage.setItem('lk_trvale',JSON.stringify(trvale)); }
+  if(!isConnected()) return;
+  try{await syncTrvale(true);}
+  catch(e){console.error('driveSaveTrvale:',e);updateSyncIcon('error');showToast('Platba uložena jen v zařízení');}
 }
 async function ghLoadTrvale(){
   if(!isConnected()) return;
-  try{ trvale=await driveSyncArray(GH_FILE_T,function(){return trvale;},false); localStorage.setItem('lk_trvale',JSON.stringify(trvale)); }
-  catch(e){ console.error('driveLoadTrvale:',e); }
+  try{await syncTrvale(false);}
+  catch(e){console.error('driveLoadTrvale:',e);updateSyncIcon('error');}
 }
 
 // Příjmy (vlastní soubor) — čte i finance_tracker.html při sestavování období
@@ -855,8 +887,10 @@ function renderTrvale(){
   return h;
 }
 
+var editingTrvalaSnapshot = '';
 function openEditTrvala(idx){
   editTrvalaIdx=idx;
+  editingTrvalaSnapshot=JSON.stringify(trvale[idx]);
   document.getElementById('trvale-page-title').textContent='Upravit platbu';
   buildTrvalaForm(trvale[idx]);
   document.getElementById('home-page').style.display='none';
@@ -929,25 +963,34 @@ function saveTrvala(){
   var rodinne=rodTog?rodTog.classList.contains('on'):false;
   if(!nazev){showToast('Zadej název');return;}
   if(castka<=0){showToast('Zadej částku');return;}
-  var entry={id:Date.now().toString(),nazev:nazev,castka:castka,kat:kat,od:od,do:doc,rodinne:rodinne};
+  if(od && doc && od>doc){showToast('Konec platnosti předchází začátku');return;}
+  if(editTrvalaIdx>=0){
+    editTrvalaIdx=trvale.findIndex(function(t){return JSON.stringify(t)===editingTrvalaSnapshot;});
+    if(editTrvalaIdx<0){closeTrvale();showToast('Platba se mezitím změnila. Otevři ji znovu.');return;}
+  }
+  rememberTrvaleBeforeEdit();
+  var entry={nazev:nazev,castka:castka,kat:kat,od:od,do:doc,rodinne:rodinne};
   if(editTrvalaIdx>=0){
     var original=trvale[editTrvalaIdx];
     var curMonthStart=today().slice(0,7)+'-01';
     var startedBeforeThisMonth=original.od && original.od.slice(0,7)<curMonthStart.slice(0,7);
-    if(original.rodinne!==rodinne && startedBeforeThisMonth){
+    if(Boolean(original.rodinne)!==rodinne && startedBeforeThisMonth &&
+       (!original.do || original.do>=curMonthStart) && (!doc || doc>=curMonthStart)){
       // Rodinný flag se mění u platby, co už běžela v minulých měsících — rozděl na starý záznam
       // (uzavřený koncem minulého měsíce, se starou hodnotou flagu) a nový (od tohoto měsíce),
       // ať pozdější přepnutí flagu nepřepíše rodinný přehled minulých měsíců.
-      var prevEnd=new Date(); prevEnd.setDate(0); // poslední den minulého měsíce
+      var prevEnd=new Date(curMonthStart+'T12:00:00Z'); prevEnd.setUTCDate(0); // poslední den minulého měsíce
       trvale[editTrvalaIdx]=Object.assign({},original,{do:prevEnd.toISOString().slice(0,10)});
       entry.od=od>curMonthStart?od:curMonthStart;
+      entry.id=syncKey(original)+'/'+entry.od;
       trvale.push(entry);
       showToast('Platba rozdělena od tohoto měsíce — minulé zůstává beze změny ✓');
     }else{
-      trvale[editTrvalaIdx]=entry;
+      trvale[editTrvalaIdx]=Object.assign({},original,entry);
       showToast('Uloženo ✓');
     }
   }else{
+    entry.id=crypto.randomUUID();
     trvale.push(entry);
     showToast('Uloženo ✓');
   }
@@ -957,6 +1000,7 @@ function saveTrvala(){
 
 function deleteTrvala(idx){
   if(!confirm('Smazat tuto platbu?'))return;
+  rememberTrvaleBeforeEdit();
   trvale.splice(idx,1);
   ghSaveTrvale();
   showToast('Smazáno');
@@ -2680,7 +2724,8 @@ async function refreshOverview() {
       var remote = await driveReadJSON(name);
       if (!overviewReady() || queueBefore !== syncQueue[name] || before !== JSON.stringify(getLocal())) continue;
       if (!remote.exists || !Array.isArray(remote.data)) continue;
-      var merged = mergeArrays(getLocal(), getSyncBase(name), remote.data);
+      var merge = name===GH_FILE_T ? mergeTrvale : mergeArrays;
+      var merged = merge(getLocal(), getSyncBase(name), remote.data);
       // Keep local edits pending for the normal save/merge path.
       if (JSON.stringify(merged) !== JSON.stringify(remote.data)) continue;
       setSyncBase(name, merged);
