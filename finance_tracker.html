@@ -68,7 +68,8 @@ header .hdate { font-size: 13px; color: var(--text3); }
 .bar-track { flex: 1; background: var(--bg2); border-radius: 3px; height: 20px; }
 .bar-fill { height: 100%; border-radius: 3px; min-width: 2px; }
 .bar-val { font-size: 11px; font-weight: 500; white-space: nowrap; min-width: 36px; text-align: right; }
-.wizard { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--rl); overflow: hidden; }
+.wizard { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--rl); }
+.wiz-sticky { position: sticky; top: var(--finance-header-height, 0px); z-index: 9; background: var(--bg); border-radius: var(--rl) var(--rl) 0 0; overflow: hidden; }
 .wiz-head { padding: 16px 20px; border-bottom: 0.5px solid var(--border); display: flex; align-items: center; gap: 12px; }
 .wiz-title { font-size: 16px; font-weight: 500; flex: 1; }
 .wiz-step { font-size: 20px; font-weight: 500; color: var(--text); white-space: nowrap; }
@@ -216,7 +217,7 @@ header h1 {font-size:23px;font-weight:700;letter-spacing:-.04em}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
-<div style="background:#fff;border-bottom:0.5px solid rgba(0,0,0,0.1);position:sticky;top:0;z-index:10">
+<div id="finance-header" style="background:#fff;border-bottom:0.5px solid rgba(0,0,0,0.1);position:sticky;top:0;z-index:10">
   <div style="max-width:800px;margin:0 auto;padding:0 16px">
   <header style="background:transparent;border:none;position:static;padding:14px 0">
     <div style="display:inline-block"><h1>Finance</h1></div><span style="font-size:9px;font-weight:700;color:#34c759;border:1px solid #34c759;border-radius:10px;padding:1px 5px;margin-left:8px;vertical-align:middle">DRIVE</span>
@@ -1483,11 +1484,13 @@ function renderWizard() {
   }
 
   return `<div class="wizard">
-    <div class="wiz-head">
-      <div class="wiz-title">${title}</div>
-      <div class="wiz-step">${stepLbl}</div>
+    <div class="wiz-sticky">
+      <div class="wiz-head">
+        <div class="wiz-title">${title}</div>
+        <div class="wiz-step">${stepLbl}</div>
+      </div>
+      <div class="wiz-prog"><div class="wiz-prog-bar" style="width:${pct}%"></div></div>
     </div>
-    <div class="wiz-prog"><div class="wiz-prog-bar" style="width:${pct}%"></div></div>
     <div class="wiz-body"><div class="wiz-reference">${previous ? "Porovnání s obdobím " + fmtDate(previous.date) : "Pro toto datum zatím není předchozí období."}</div>${body}</div>
     <div class="wiz-nav">
       <div class="wiz-nav-l">
@@ -1876,6 +1879,17 @@ function saveHodnota(){
 }
 
 // ── MAIN ──────────────────────────────────────────────────────────────
+const financeHeader = document.getElementById('finance-header');
+function updateFinanceHeaderHeight() {
+  document.documentElement.style.setProperty('--finance-header-height', financeHeader.getBoundingClientRect().height + 'px');
+}
+updateFinanceHeaderHeight();
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(updateFinanceHeaderHeight).observe(financeHeader);
+} else {
+  window.addEventListener('resize', updateFinanceHeaderHeight);
+}
+
 function rc() {
   let html = '';
   if (wiz) html = renderWizard();
