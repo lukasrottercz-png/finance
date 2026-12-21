@@ -115,6 +115,30 @@ header .hdate { font-size: 13px; color: var(--text3); }
 .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 22px; border-radius: var(--r); font-size: 14px; opacity: 0; transition: opacity 0.25s; pointer-events: none; white-space: nowrap; z-index: 999; }
 .toast.show { opacity: 1; }
 .chart-canvas-wrap { position: relative; height: 220px; }
+.evolution { display: flex; flex-direction: column; gap: 12px; }
+.evolution-heading, .evolution-split { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.evolution-heading h2 { font-size: 21px; margin: 0; }
+.evolution-heading select { font: inherit; color: var(--text); background: var(--bg2); border: 1px solid var(--border2); border-radius: var(--r); padding: 8px; }
+.evolution .sec { background: var(--bg2); border: 1px solid var(--border); border-radius: 16px; margin: 0; padding: 17px; }
+.evolution .sec h3 { margin: 0 0 4px; font-size: 14px; text-transform: none; letter-spacing: 0; color: var(--text); }
+.evolution-context { font-size: 12px; color: var(--text2); }
+.evolution-net { font-size: clamp(26px, 5vw, 36px); font-weight: 720; letter-spacing: -0.8px; font-variant-numeric: tabular-nums; }
+.evolution-amount { font-size: 21px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.evolution-change { font-size: 13px; font-weight: 600; padding: 7px 10px; border-radius: 8px; background: var(--bg3); }
+.evolution-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+.evolution-grid .sec { min-width: 0; }
+.evolution .chart-canvas-wrap { margin-top: 12px; height: 230px; }
+.evolution-grid .chart-canvas-wrap { height: 170px; }
+.evolution-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 9px 0; font-size: 13px; }
+.evolution-row strong { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.evolution-row-label { display: flex; align-items: center; gap: 7px; color: var(--text2); }
+.evolution-dot { width: 9px; height: 9px; flex: none; border-radius: 2px; }
+.evolution-bar { height: 7px; background: var(--bg3); border-radius: 5px; overflow: hidden; }
+.evolution-bar span { display: block; height: 100%; border-radius: 5px; min-width: 0; }
+.evolution-total { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 13px; font-weight: 600; }
+.evolution-stack { height: 15px; display: flex; border-radius: 5px; overflow: hidden; margin: 17px 0; }
+.evolution-stack span { height: 100%; }
+@media (max-width: 680px) { .evolution-grid { grid-template-columns: 1fr; } .evolution .sec { padding: 14px; } .evolution .chart-canvas-wrap { height: 205px; } }
 
 @media (max-width: 600px) {
   /* Základní layout */
@@ -783,28 +807,33 @@ function investovanoKDatu(inv, dateStr) {
 
 // ── CHART HELPER ──────────────────────────────────────────────────────
 const _charts = {};
-function drawLineChart(id, labels, datasets) {
+function drawLineChart(id, labels, datasets, timeline = false) {
   if (_charts[id]) { _charts[id].destroy(); delete _charts[id]; }
   const canvas = document.getElementById(id);
   if (!canvas) return;
   const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
   const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
   const textColor = isDark ? '#a0a09a' : '#6b6b66';
+  const dateValues = timeline ? labels.map(date => Date.parse(date + 'T12:00:00Z')) : [];
+  const singleDate = dateValues.length && dateValues.every(value => value === dateValues[0]);
+  const includeYear = timeline && labels.length > 1 && labels[0].slice(0,4) !== labels[labels.length-1].slice(0,4);
 
   _charts[id] = new Chart(canvas, {
     type: 'line',
     data: {
-      labels,
+      labels: timeline ? undefined : labels,
       datasets: datasets.map(ds => ({
         label: ds.label,
-        data: ds.data,
+        data: timeline ? ds.data.map((value, i) => ({x: dateValues[i], y: value})) : ds.data,
         borderColor: ds.color,
         backgroundColor: ds.color + '18',
         borderWidth: 2,
         pointRadius: 4,
         pointHoverRadius: 6,
-        fill: true,
-        tension: 0.3,
+        fill: ds.fill ?? true,
+        borderDash: ds.dash || [],
+        spanGaps: ds.spanGaps || false,
+        tension: timeline ? 0 : 0.3,
       }))
     },
     options: {
@@ -815,12 +844,18 @@ function drawLineChart(id, labels, datasets) {
         legend: { labels: { color: textColor, font: { size: 12 }, boxWidth: 12 } },
         tooltip: {
           callbacks: {
+            title: items => timeline && items.length ? new Date(items[0].parsed.x).toLocaleDateString("cs-CZ", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" }) : items[0]?.label || "",
             label: ctx => ` ${ctx.dataset.label}: ${Math.round(ctx.parsed.y).toLocaleString('cs-CZ')} Kč`
           }
         }
       },
       scales: {
-        x: { ticks: { color: textColor, font: { size: 11 } }, grid: { color: gridColor } },
+        x: timeline ? {
+          type: 'linear',
+          ...(singleDate ? {min:dateValues[0]-86400000,max:dateValues[0]+86400000} : {}),
+          ticks: { color: textColor, font: { size: 11 }, maxTicksLimit: 6, callback: value => new Date(Number(value)).toLocaleDateString('cs-CZ', { timeZone: 'UTC', day: 'numeric', month: 'short', ...(includeYear ? {year:'2-digit'} : {}) }) },
+          grid: { color: gridColor }
+        } : { ticks: { color: textColor, font: { size: 11 } }, grid: { color: gridColor } },
         y: {
           ticks: {
             color: textColor, font: { size: 11 },
@@ -1198,32 +1233,112 @@ function renderPrehled() {
 }
 
 // ── VÝVOJ ────────────────────────────────────────────────────────────
+let vyvojRange = '3';
+
 function renderVyvoj() {
   if (!periods.length) return renderPrehled();
-  const rows = periods.map((p,i) => ({
-    date: p.date,
-    cel: calcCelkem(p),
-    bez: calcBez(p),
-    hyp: calcHyp(p),
+  const ordered = [...periods].sort((a,b) => a.date.localeCompare(b.date));
+  const selected = vyvojRange === 'all' ? ordered : ordered.slice(-Number(vyvojRange));
+  const rows = selected.map(p => {
+    const cel = calcCelkem(p);
+    const hyp = calcHyp(p);
+    const inv = investAtDate(p.date);
+    return { date: p.date, cel, hyp, inv, net: cel + inv - hyp };
+  });
+  const current = rows[rows.length-1];
+  const previous = ordered.length > 1 ? ordered[ordered.length-2] : null;
+  const previousPortfolio = previous ? investAtDate(previous.date) : 0;
+  const delta = previous ? current.net - (calcCelkem(previous) + previousPortfolio - calcHyp(previous)) : null;
+  const signed = n => (n > 0 ? '+' : '') + fmt(n);
+  const deltaClass = n => n >= 0 ? 'pos' : 'neg';
+
+  const composition = [
+    { key:'bezne', label:'Běžné účty a EUR', amount:0, color:'var(--text2)' },
+    { key:'sporici', label:'Spoření', amount:0, color:'var(--green)' },
+    { key:'investice', label:'Penzijní a stavební spoření', amount:0, color:'#b1874b' },
+    { key:'portfolio', label:'Investiční portfolio', amount:current.inv, color:'#5984ac' }
+  ];
+  const latest = selected[selected.length-1];
+  BANKS.forEach(bank => PRODUCTS.filter(product => product.cat !== 'zavazky').forEach(product => {
+    const group = composition.find(item => item.key === product.cat);
+    const value = latest.data[CK(bank.key, product.key)] || 0;
+    if (group) group.amount += product.eur ? value * (latest.eur_kurz || 25) : value;
   }));
-  const labels = rows.map(r => fmtShort(r.date));
+  const totalAssets = current.cel + current.inv;
+  const showStack = totalAssets > 0 && composition.every(item => item.amount >= 0);
+  const drivers = previous ? [
+    { label:'Změna hodnoty portfolia', amount:current.inv - previousPortfolio },
+    { label:'Snížení hypotéky', amount:calcHyp(previous) - current.hyp },
+    { label:'Změna zůstatků účtů a spoření', amount:current.cel - calcCelkem(previous) }
+  ] : [];
+  const driverMax = Math.max(1, ...drivers.map(item => Math.abs(item.amount)));
+
+  const investment = loadInv();
+  const valuations = [...(investment.aktualni || [])].sort((a,b) => a.datum.localeCompare(b.datum));
+  const contributions = investment.transe || [];
+  const valuation = valuations[valuations.length-1];
+  const portfolioDate = valuation?.datum || current.date;
+  const invested = investovanoKDatu(investment, portfolioDate);
+  const portfolioValue = valuation ? valuation.hodnota : invested;
+  const gain = valuation && invested ? (portfolioValue - invested) / invested * 100 : null;
+  const dates = rows.map(row => row.date);
+  const investmentDates = [...new Set([...dates, ...valuations.map(a => a.datum), ...contributions.map(t => t.datum)])]
+    .filter(date => date >= dates[0]).sort();
+  const valuationsByDate = new Map(valuations.map(value => [value.datum, value.hodnota]));
+  const investmentSeries = investmentDates.map(date => valuationsByDate.get(date) ?? null);
+  const investedSeries = investmentDates.map(date => investovanoKDatu(investment,date));
 
   setTimeout(() => {
-    drawLineChart('chart-vyvoj-cel', labels, [
-      { label: 'Dostupné finance bez investic', data: rows.map(r => Math.round(r.cel)), color: '#185fa5' },
-    ]);
-    drawLineChart('chart-vyvoj-bez', labels, [
-      { label: 'Bez hypotéky', data: rows.map(r => Math.round(r.bez)), color: '#2d7a4f' },
-    ]);
-    drawLineChart('chart-vyvoj-hyp', labels, [
-      { label: 'Hypotéka', data: rows.map(r => Math.round(r.hyp)), color: '#a32d2d' },
-    ]);
+    drawLineChart('chart-vyvoj-net', dates, [
+      { label:'Čisté finanční jmění', data:rows.map(r => Math.round(r.net)), color:'#13714f' }
+    ], true);
+    drawLineChart('chart-vyvoj-invest', investmentDates, [
+      { label:'Tržní hodnota', data:investmentSeries, color:'#13714f', fill:false, spanGaps:true },
+      { label:'Investováno', data:investedSeries, color:'#71857a', fill:false, dash:[5,4] }
+    ], true);
+    drawLineChart('chart-vyvoj-hyp', dates, [
+      { label:'Zůstatek hypotéky', data:rows.map(r => Math.round(r.hyp)), color:'#a34237', fill:false }
+    ], true);
   }, 50);
 
-  return `
-    <div class="sec"><h3>Dostupné finance bez investic</h3><div class="chart-canvas-wrap"><canvas id="chart-vyvoj-cel"></canvas></div></div>
-    <div class="sec"><h3>Bez hypotéky</h3><div class="chart-canvas-wrap"><canvas id="chart-vyvoj-bez"></canvas></div></div>
-    <div class="sec"><h3>Hypotéka — zůstatek</h3><div class="chart-canvas-wrap"><canvas id="chart-vyvoj-hyp"></canvas></div></div>`;
+  return `<div class="evolution">
+    <div class="evolution-heading">
+      <div><h2>Vývoj financí</h2><div class="evolution-context">${fmtDate(dates[0])} – ${fmtDate(current.date)}</div></div>
+      <select aria-label="Rozsah vývoje" onchange="vyvojRange=this.value;rc()">
+        ${[['3','Poslední 3 období'],['6','Posledních 6 období'],['12','Posledních 12 období'],['all','Celá historie']].map(([value,label]) => `<option value="${value}" ${vyvojRange===value?'selected':''}>${label}</option>`).join('')}
+      </select>
+    </div>
+    <section class="sec">
+      <div class="evolution-split">
+        <div><h3>Čisté finanční jmění</h3><div class="evolution-net ${deltaClass(current.net)}">${fmt(current.net)}</div><div class="evolution-context">Finanční aktiva po odečtení hypotéky</div></div>
+        ${delta!==null?`<div class="evolution-change ${deltaClass(delta)}">${signed(delta)} od minulého období</div>`:''}
+      </div>
+      <div class="chart-canvas-wrap"><canvas id="chart-vyvoj-net" aria-label="Vývoj čistého finančního jmění" role="img"></canvas></div>
+      <div class="evolution-context">Hodnota portfolia k období vychází z posledního dostupného ocenění, případně z evidovaných vkladů.</div>
+    </section>
+    <div class="evolution-grid">
+      <section class="sec">
+        <h3>Změna jmění od minulého období</h3>
+        ${drivers.length?drivers.map(item=>`<div class="evolution-row"><span>${item.label}</span><strong class="${deltaClass(item.amount)}">${signed(item.amount)}</strong></div><div class="evolution-bar"><span style="width:${Math.abs(item.amount)/driverMax*100}%;background:var(--${item.amount>=0?'green':'red'})"></span></div>`).join('')+`<div class="evolution-row evolution-total"><span>Celková změna</span><strong class="${deltaClass(delta)}">${signed(delta)}</strong></div>`:'<div class="evolution-context">K dispozici je zatím jedno období.</div>'}
+      </section>
+      <section class="sec">
+        <div class="evolution-split"><h3>Struktura finančních aktiv</h3><div class="evolution-amount">${fmt(totalAssets)}</div></div>
+        ${showStack?`<div class="evolution-stack" aria-hidden="true">${composition.map(item=>`<span style="width:${item.amount/totalAssets*100}%;background:${item.color}"></span>`).join('')}</div>`:''}
+        ${composition.map(item=>`<div class="evolution-row"><span class="evolution-row-label"><i class="evolution-dot" style="background:${item.color}"></i>${item.label}</span><strong>${fmt(item.amount)}</strong></div>`).join('')}
+      </section>
+      <section class="sec">
+        <div class="evolution-split"><h3>Investiční portfolio</h3>${gain!==null?`<span class="${deltaClass(gain)}">${gain>=0?'+':''}${gain.toLocaleString('cs-CZ',{minimumFractionDigits:1,maximumFractionDigits:1})} %</span>`:''}</div>
+        <div class="evolution-amount">${fmt(portfolioValue)}</div>
+        <div class="evolution-context">${valuation?'Ocenění k '+fmtDate(portfolioDate):'Evidované vklady'} · Investováno ${fmt(invested)}</div>
+        <div class="chart-canvas-wrap"><canvas id="chart-vyvoj-invest" aria-label="Vývoj tržní hodnoty portfolia a vkladů" role="img"></canvas></div>
+      </section>
+      <section class="sec">
+        <h3>Zůstatek hypotéky</h3><div class="evolution-amount">${fmt(current.hyp)}</div>
+        <div class="evolution-context">${signed(current.hyp-rows[0].hyp)} od ${fmtDate(rows[0].date)}</div>
+        <div class="chart-canvas-wrap"><canvas id="chart-vyvoj-hyp" aria-label="Vývoj zůstatku hypotéky" role="img"></canvas></div>
+      </section>
+    </div>
+  </div>`;
 }
 
 // ── WIZARD ────────────────────────────────────────────────────────────
