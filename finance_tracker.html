@@ -82,8 +82,10 @@ header .hdate { font-size: 13px; color: var(--text3); }
 .wiz-bank-logo { width: 40px; height: 40px; background: #fff; border: 1px solid var(--border); border-radius: 9px; display: grid; place-items: center; overflow: hidden; flex-shrink: 0; }
 .wiz-bank-logo img { grid-area: 1 / 1; width: 30px; height: 30px; object-fit: contain; background: #fff; }
 .wiz-bank-logo span { grid-area: 1 / 1; font-size: 10px; font-weight: 700; color: #172e28; }
-.wiz-label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; }
 .wiz-previous { font-size: 12px; color: var(--text2); overflow-wrap: anywhere; }
+.wiz-previous-under { padding-left: 12px; }
+.wiz-income-previous { display: grid; grid-template-columns: 1fr 140px 32px; gap: 8px; margin-bottom: 6px; }
+.wiz-income-previous .wiz-previous-under { grid-column: 2; }
 .wiz-previous strong { color: var(--text); font-weight: 600; }
 .wiz-reference { margin-bottom: 16px; padding: 9px 12px; background: var(--bg2); border-radius: var(--r); font-size: 13px; color: var(--text2); }
 .wiz-previous-note { white-space: pre-wrap; }
@@ -1404,13 +1406,14 @@ function renderWizard() {
   let body = '';
   if (isFirst) {
     body = `<div class="wiz-date-row">
-      <div class="fg"><div class="wiz-label-row"><label for="w_date">Datum</label>${wizardPreviousValue(previous ? fmtDate(previous.date) : null)}</div><input type="date" id="w_date" value="${wiz.p.date}" onchange="if(this.value){savePrijmyStep();rc()}"></div>
+      <div class="fg"><label for="w_date">Datum</label><input type="date" id="w_date" value="${wiz.p.date}" onchange="if(this.value){savePrijmyStep();rc()}"><div class="wiz-previous-under">${wizardPreviousValue(previous ? fmtDate(previous.date) : null)}</div></div>
       <div class="fg">
-        <div class="wiz-label-row"><label for="w_kurz">Kurz EUR / CZK</label>${wizardPreviousValue(previous?.eur_kurz, "Kč")}</div>
+        <label for="w_kurz">Kurz EUR / CZK</label>
         <div style="display:flex;gap:8px;align-items:center">
           <input type="number" id="w_kurz" value="${wiz.p.eur_kurz}" step="0.01" placeholder="25.0" style="flex:1">
           <button class="btn" type="button" onclick="fetchKurz(document.getElementById('w_date').value)" style="white-space:nowrap;padding:9px 12px">📈 Zobrazit kurz</button>
         </div>
+        <div class="wiz-previous-under">${wizardPreviousValue(previous?.eur_kurz, "Kč")}</div>
         <div class="hint">Klikni na 📈 Zobrazit kurz → opište aktuální kurz ČNB</div>
       </div>
     </div>
@@ -1429,7 +1432,8 @@ function renderWizard() {
               <input type="number" id="pr_amt_${i}" value="${it.castka||''}" placeholder="0" step="1" inputmode="numeric" style="font-size:14px;padding:9px 12px;border-radius:var(--r);border:0.5px solid var(--border2);background:var(--bg);color:var(--text)">
               ${pr.length > 1 ? `<button onclick="removePrijem(${i})" style="background:none;border:none;cursor:pointer;font-size:18px;color:var(--text3);padding:0">✕</button>` : '<span></span>'}
             </div>
-            <div class="wiz-label-row" style="margin-bottom:6px">${wizardPreviousValue(old == null ? null : Number(old.castka || 0), "Kč")}${old ? `<span class="wiz-previous">Minule: ${old.jisty !== false ? "jistý příjem" : "nejistý příjem"}</span>` : ""}</div>
+            <div class="wiz-income-previous"><div class="wiz-previous-under">${wizardPreviousValue(old == null ? null : Number(old.castka || 0), "Kč")}</div></div>
+            ${old ? `<div class="wiz-previous">Minule: ${old.jisty !== false ? "jistý příjem" : "nejistý příjem"}</div>` : ""}
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2);cursor:pointer">
               <input type="checkbox" id="pr_jisty_${i}" ${it.jisty!==false?'checked':''} style="margin:0">
               Jistý příjem (mzda) — počítat do míry úspor a AI analýzy
@@ -1448,8 +1452,9 @@ function renderWizard() {
       const v = wiz.p.data[k] || 0;
       const isH = pr.cat === 'zavazky'; const isE = pr.eur;
       return `<div class="fg">
-        <div class="wiz-label-row"><label for="w_${k}">${pr.label}${isE ? ' — zadávej v EUR' : ''}</label>${wizardPreviousValue(previous?.data && (previous.data[k] ?? 0), isE ? "EUR" : "Kč")}</div>
+        <label for="w_${k}">${pr.label}${isE ? ' — zadávej v EUR' : ''}</label>
         <input type="number" id="w_${k}" value="${v||''}" placeholder="0" step="1" inputmode="numeric" class="${isE?'eur':isH?'hyp':''}">
+        <div class="wiz-previous-under">${wizardPreviousValue(previous?.data && (previous.data[k] ?? 0), isE ? "EUR" : "Kč")}</div>
         ${isH ? '<div class="hint">Kladné číslo — zůstatek dluhu</div>' : ''}
       </div>`;
     }).join('')}</div>`;
