@@ -78,6 +78,11 @@ header .hdate { font-size: 13px; color: var(--text3); }
 .wiz-body { padding: 20px; }
 .wiz-date-row { display: grid; grid-template-columns: 180px 1fr; gap: 12px; }
 .wiz-fields { display: flex; flex-direction: column; gap: 14px; }
+.wiz-zero-accounts { border: 0.5px solid var(--border2); border-radius: var(--r); }
+.wiz-zero-accounts summary { padding: 12px 14px; cursor: pointer; color: var(--blue); font-size: 14px; font-weight: 500; }
+.wiz-zero-accounts[open] summary { border-bottom: 0.5px solid var(--border); }
+.wiz-zero-accounts .wiz-fields { padding: 14px; }
+.wiz-no-accounts { color: var(--text2); font-size: 13px; }
 .wiz-head { flex-wrap: wrap; }
 .wiz-bank { display: flex; align-items: center; gap: 10px; white-space: normal; }
 .wiz-bank-logo { width: 40px; height: 40px; background: #fff; border: 1px solid var(--border); border-radius: 9px; display: grid; place-items: center; overflow: hidden; flex-shrink: 0; }
@@ -1448,17 +1453,29 @@ function renderWizard() {
     </div>`;
   } else if (isBankStep) {
     const b = BANKS[wiz.step];
-    body = `<div class="wiz-fields">${PRODUCTS.map(pr => {
+    const activeFields = [];
+    const zeroFields = [];
+    PRODUCTS.forEach(pr => {
       const k = CK(b.key, pr.key);
       const v = wiz.p.data[k] || 0;
+      const oldValue = previous?.data?.[k] ?? 0;
       const isH = pr.cat === 'zavazky'; const isE = pr.eur;
-      return `<div class="fg">
+      const field = `<div class="fg">
         <label for="w_${k}">${pr.label}${isE ? ' — zadávej v EUR' : ''}</label>
         <input type="number" id="w_${k}" value="${v||''}" placeholder="0" step="1" inputmode="numeric" class="${isE?'eur':isH?'hyp':''}">
-        <div class="wiz-previous-under">${wizardPreviousValue(previous?.data && (previous.data[k] ?? 0), isE ? "EUR" : "Kč")}</div>
+        <div class="wiz-previous-under">${wizardPreviousValue(previous?.data && oldValue, isE ? "EUR" : "Kč")}</div>
         ${isH ? '<div class="hint">Kladné číslo — zůstatek dluhu</div>' : ''}
       </div>`;
-    }).join('')}</div>`;
+      const fields = Number(v) === 0 && Number(oldValue) === 0 ? zeroFields : activeFields;
+      fields.push(field);
+    });
+    body = `<div class="wiz-fields">
+      ${activeFields.join('') || '<div class="wiz-no-accounts">Žádný účet s nenulovým zůstatkem.</div>'}
+      ${zeroFields.length ? `<details class="wiz-zero-accounts">
+        <summary>Zobrazit další účty (${zeroFields.length})</summary>
+        <div class="wiz-fields">${zeroFields.join('')}</div>
+      </details>` : ''}
+    </div>`;
   } else {
     const evs = wiz.p.events || [];
     const eRows = evs.map((ev, i) => `
