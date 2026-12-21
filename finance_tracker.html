@@ -1225,7 +1225,7 @@ async function startWiz(isEdit) {
     // Zkus předvyplnit z příjmů zadaných průběžně ve Výdajích (appka vydaje_lukas.html) pro měsíc tohoto období
     let fromLog = [];
     try {
-      const _p = await readPrijmyFromDrive();
+      const _p = isConnected() ? await readPrijmyFromDrive() : { list: [] };
       const ym = base.date.slice(0,7);
       fromLog = _p.list.filter(it => (it.date||'').slice(0,7) === ym).map(it => ({ label: it.label || 'Příjem', castka: it.castka || 0, jisty: it.jisty !== false }));
     } catch(e) { console.error('prefill prijmy:', e); }
@@ -1384,7 +1384,7 @@ function wizardPreviousValue(value, unit = '') {
 function wizardBankHeading(bank) {
   const logo = 'https://www.google.com/s2/favicons?domain=' + BANK_DOMAINS[bank.key] + '&sz=64';
   return '<span class="wiz-bank"><span class="wiz-bank-logo"><span>' + bank.short +
-    '</span><img src="' + logo + '" alt="" onerror="this.remove()"></span><span>' +
+    '</span><img src="' + logo + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()"></span><span>' +
     bank.label + ' — ' + (wiz.step + 1) + ' / ' + BANKS.length + '</span></span>';
 }
 
@@ -1420,18 +1420,22 @@ function renderWizard() {
       ${(() => {
         const pr = wiz.p.prijmy && wiz.p.prijmy.length ? wiz.p.prijmy : [{ label: 'Hlavní mzda', castka: 0 }];
         const total = pr.reduce((s, it) => s + (parseFloat(it.castka) || 0), 0);
-        const rows = pr.map((it, i) => `
+        const rows = pr.map((it, i) => {
+          const old = oldIncome.find(row => (row.label || "").trim().toLocaleLowerCase("cs-CZ") === (it.label || "").trim().toLocaleLowerCase("cs-CZ"));
+          return `
           <div style="border:0.5px solid var(--border2);border-radius:var(--r);padding:8px;margin-bottom:8px">
             <div style="display:grid;grid-template-columns:1fr 140px 32px;gap:8px;align-items:center;margin-bottom:6px">
               <input type="text" id="pr_label_${i}" value="${it.label||''}" placeholder="Např. hlavní mzda, brigáda, pronájem..." style="font-size:14px;padding:9px 12px;border-radius:var(--r);border:0.5px solid var(--border2);background:var(--bg);color:var(--text)">
               <input type="number" id="pr_amt_${i}" value="${it.castka||''}" placeholder="0" step="1" inputmode="numeric" style="font-size:14px;padding:9px 12px;border-radius:var(--r);border:0.5px solid var(--border2);background:var(--bg);color:var(--text)">
               ${pr.length > 1 ? `<button onclick="removePrijem(${i})" style="background:none;border:none;cursor:pointer;font-size:18px;color:var(--text3);padding:0">✕</button>` : '<span></span>'}
             </div>
+            <div class="wiz-label-row" style="margin-bottom:6px">${wizardPreviousValue(old == null ? null : Number(old.castka || 0), "Kč")}${old ? `<span class="wiz-previous">Minule: ${old.jisty !== false ? "jistý příjem" : "nejistý příjem"}</span>` : ""}</div>
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2);cursor:pointer">
               <input type="checkbox" id="pr_jisty_${i}" ${it.jisty!==false?'checked':''} style="margin:0">
               Jistý příjem (mzda) — počítat do míry úspor a AI analýzy
             </label>
-          </div>`).join('');
+          </div>`;
+        }).join('');
         return `<div id="pr-rows">${rows}</div>
           <button class="btn" type="button" onclick="addPrijem()" style="align-self:flex-start;margin-top:4px">+ Přidat příjem</button>
           <div class="hint" style="margin-top:8px">Součet příjmů za toto období: <strong>${Math.round(total).toLocaleString('cs-CZ')} Kč</strong> — slouží k výpočtu míry úspor</div>`;
