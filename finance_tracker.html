@@ -77,6 +77,16 @@ header .hdate { font-size: 13px; color: var(--text3); }
 .wiz-body { padding: 20px; }
 .wiz-date-row { display: grid; grid-template-columns: 180px 1fr; gap: 12px; }
 .wiz-fields { display: flex; flex-direction: column; gap: 14px; }
+.wiz-head { flex-wrap: wrap; }
+.wiz-bank { display: flex; align-items: center; gap: 10px; white-space: normal; }
+.wiz-bank-logo { width: 40px; height: 40px; background: #fff; border: 1px solid var(--border); border-radius: 9px; display: grid; place-items: center; overflow: hidden; flex-shrink: 0; }
+.wiz-bank-logo img { grid-area: 1 / 1; width: 30px; height: 30px; object-fit: contain; background: #fff; }
+.wiz-bank-logo span { grid-area: 1 / 1; font-size: 10px; font-weight: 700; color: #172e28; }
+.wiz-label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; }
+.wiz-previous { font-size: 12px; color: var(--text2); overflow-wrap: anywhere; }
+.wiz-previous strong { color: var(--text); font-weight: 600; }
+.wiz-reference { margin-bottom: 16px; padding: 9px 12px; background: var(--bg2); border-radius: var(--r); font-size: 13px; color: var(--text2); }
+.wiz-previous-note { white-space: pre-wrap; }
 .fg { display: flex; flex-direction: column; gap: 5px; }
 .fg label { font-size: 13px; color: var(--text2); }
 .fg input { font-size: 16px; padding: 10px 12px; border-radius: var(--r); border: 0.5px solid var(--border2); background: var(--bg); color: var(--text); width: 100%; }
@@ -251,6 +261,11 @@ const PRODUCTS = [
 ];
 
 const CK = (b,p) => b + '_' + p;
+
+const BANK_DOMAINS = {
+  rb: 'rb.cz', moneta: 'moneta.cz', cs: 'csas.cz', kb: 'kb.cz',
+  air: 'airbank.cz', mbank: 'mbank.cz', roger: 'roger.cz', ronda: 'rondainvest.cz'
+};
 
 function makeEmpty(date) {
   const d = { date, eur_kurz: 25.0, data: {}, events: [], note: '', prijmy: [] };
@@ -1344,22 +1359,54 @@ function saveEventsStep() {
   if (note) wiz.p.note = note.value;
 }
 
+function previousWizardPeriod(date) {
+  return periods.reduce((previous, period, index) => {
+    if (wiz.isEdit && index === wiz.editIdx) return previous;
+    if (period.date >= date) return previous;
+    return !previous || period.date > previous.date ? period : previous;
+  }, null);
+}
+
+function wizardEscape(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
+}
+
+function wizardPreviousValue(value, unit = '') {
+  if (value == null || value === '') return '<span class="wiz-previous">Minule: —</span>';
+  const display = typeof value === 'number'
+    ? value.toLocaleString('cs-CZ', { maximumFractionDigits: 2 })
+    : wizardEscape(value);
+  return '<span class="wiz-previous">Minule: <strong>' + display + (unit ? ' ' + unit : '') + '</strong></span>';
+}
+
+function wizardBankHeading(bank) {
+  const logo = 'https://www.google.com/s2/favicons?domain=' + BANK_DOMAINS[bank.key] + '&sz=64';
+  return '<span class="wiz-bank"><span class="wiz-bank-logo"><span>' + bank.short +
+    '</span><img src="' + logo + '" alt="" onerror="this.remove()"></span><span>' +
+    bank.label + ' — ' + (wiz.step + 1) + ' / ' + BANKS.length + '</span></span>';
+}
+
 function renderWizard() {
   const total = BANKS.length + 1;
   const isLast = wiz.step === BANKS.length;
   const isFirst = wiz.step === -1;
   const isBankStep = wiz.step >= 0 && wiz.step < BANKS.length;
   const pct = isFirst ? 0 : Math.round((wiz.step + 1) / total * 100);
-  const stepLbl = isFirst ? 'Datum a kurz' : isBankStep ? `${BANKS[wiz.step].label} — ${wiz.step+1} / ${BANKS.length}` : 'Události & poznámka';
+  const stepLbl = isFirst ? 'Datum a kurz' : isBankStep ? wizardBankHeading(BANKS[wiz.step]) : 'Události & poznámka';
+  const previous = previousWizardPeriod(wiz.p.date);
+  const oldIncome = previous?.prijmy?.length ? previous.prijmy :
+    previous?.mzda != null ? [{ label: 'Hlavní mzda', castka: previous.mzda }] : [];
   const title = wiz.isEdit ? `Upravit: ${fmtDate(wiz.p.date)}` : 'Nové období';
   const EVENT_CATS = ['Nákup vozidla','Investice','Mimořádná splátka','Větší výdaj','Příjem','Jiné'];
 
   let body = '';
   if (isFirst) {
     body = `<div class="wiz-date-row">
-      <div class="fg"><label>Datum</label><input type="date" id="w_date" value="${wiz.p.date}"></div>
+      <div class="fg"><div class="wiz-label-row"><label for="w_date">Datum</label>${wizardPreviousValue(previous ? fmtDate(previous.date) : null)}</div><input type="date" id="w_date" value="${wiz.p.date}" onchange="if(this.value){savePrijmyStep();rc()}"></div>
       <div class="fg">
-        <label>Kurz EUR / CZK</label>
+        <div class="wiz-label-row"><label for="w_kurz">Kurz EUR / CZK</label>${wizardPreviousValue(previous?.eur_kurz, "Kč")}</div>
         <div style="display:flex;gap:8px;align-items:center">
           <input type="number" id="w_kurz" value="${wiz.p.eur_kurz}" step="0.01" placeholder="25.0" style="flex:1">
           <button class="btn" type="button" onclick="fetchKurz(document.getElementById('w_date').value)" style="white-space:nowrap;padding:9px 12px">📈 Zobrazit kurz</button>
@@ -1369,6 +1416,7 @@ function renderWizard() {
     </div>
     <div class="fg" style="margin-top:14px">
       <label>Příjmy za toto období</label>
+      <div class="wiz-previous">Minule: ${oldIncome.length ? oldIncome.map(it => wizardEscape(it.label || 'Příjem') + ' ' + Number(it.castka || 0).toLocaleString('cs-CZ') + ' Kč').join(' · ') : '—'}</div>
       ${(() => {
         const pr = wiz.p.prijmy && wiz.p.prijmy.length ? wiz.p.prijmy : [{ label: 'Hlavní mzda', castka: 0 }];
         const total = pr.reduce((s, it) => s + (parseFloat(it.castka) || 0), 0);
@@ -1396,7 +1444,7 @@ function renderWizard() {
       const v = wiz.p.data[k] || 0;
       const isH = pr.cat === 'zavazky'; const isE = pr.eur;
       return `<div class="fg">
-        <label>${pr.label}${isE ? ' — zadávej v EUR' : ''}</label>
+        <div class="wiz-label-row"><label for="w_${k}">${pr.label}${isE ? ' — zadávej v EUR' : ''}</label>${wizardPreviousValue(previous?.data && (previous.data[k] ?? 0), isE ? "EUR" : "Kč")}</div>
         <input type="number" id="w_${k}" value="${v||''}" placeholder="0" step="1" inputmode="numeric" class="${isE?'eur':isH?'hyp':''}">
         ${isH ? '<div class="hint">Kladné číslo — zůstatek dluhu</div>' : ''}
       </div>`;
@@ -1414,10 +1462,12 @@ function renderWizard() {
       </div>`).join('');
     body = `<div class="wiz-fields">
       <div style="font-size:13px;color:var(--text2);margin-bottom:4px">Zaznamenej výrazné výdaje nebo události tohoto období (volitelné)</div>
+      <div class="wiz-previous">Minulé události: ${previous?.events?.length ? previous.events.map(ev => wizardEscape(ev.cat) + ' · ' + Number(ev.amount || 0).toLocaleString('cs-CZ') + ' Kč' + (ev.desc ? ' · ' + wizardEscape(ev.desc) : '')).join('<br>') : '—'}</div>
       <div id="ev-rows">${eRows}</div>
       <button class="btn" onclick="addEvent()" style="align-self:flex-start;margin-top:4px">+ Přidat událost</button>
       <div class="fg" style="margin-top:12px">
-        <label>Volná poznámka</label>
+        <label for="w_note">Volná poznámka</label>
+        <div class="wiz-previous-note">${wizardPreviousValue(previous?.note)}</div>
         <textarea id="w_note" rows="3" placeholder="Např. změna zaměstnání, mimořádný příjem, výrazný výdaj..." style="font-size:14px;padding:10px 12px;border-radius:var(--r);border:0.5px solid var(--border2);background:var(--bg);color:var(--text);resize:vertical;width:100%">${wiz.p.note||''}</textarea>
       </div>
     </div>`;
@@ -1429,7 +1479,7 @@ function renderWizard() {
       <div class="wiz-step">${stepLbl}</div>
     </div>
     <div class="wiz-prog"><div class="wiz-prog-bar" style="width:${pct}%"></div></div>
-    <div class="wiz-body">${body}</div>
+    <div class="wiz-body"><div class="wiz-reference">${previous ? "Porovnání s obdobím " + fmtDate(previous.date) : "Pro toto datum zatím není předchozí období."}</div>${body}</div>
     <div class="wiz-nav">
       <div class="wiz-nav-l">
         <button class="btn" onclick="wizPrev()">${isFirst ? 'Zrušit' : '← Zpět'}</button>
